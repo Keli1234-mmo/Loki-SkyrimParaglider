@@ -1,15 +1,10 @@
 #pragma once
 
 class LokiParaglider :
-	public RE::BSTEventSink<RE::TESMagicEffectApplyEvent>
+	public RE::BSTEventSink<RE::TESMagicEffectApplyEvent>,
+	public REX::TSingleton<LokiParaglider>
 {
 public:
-	static LokiParaglider* GetSingleton()
-	{
-		static LokiParaglider singleton;
-		return &singleton;
-	}
-
 	RE::BSEventNotifyControl ProcessEvent(const RE::TESMagicEffectApplyEvent* a_event, RE::BSTEventSource<RE::TESMagicEffectApplyEvent>*) override
 	{
 		if (a_event && NotRevalisGale)
@@ -32,20 +27,20 @@ public:
 		InstallProcessEventHook();
 	}
 
-	inline static bool bIsActivate{ false };
-	inline static bool bIsParagliding{ false };
-	inline static float fFallSpeed{ 0.0f };
-	inline static float fGaleSpeed{ 0.0f };
-	inline static float fStart{ 0.0f };
-	inline static float fProgression{ 0.0f };
+	inline static bool               bIsActivate{ false };
+	inline static bool               bIsParagliding{ false };
+	inline static float              fFallSpeed{ 0.0f };
+	inline static float              fGaleSpeed{ 0.0f };
+	inline static float              fStart{ 0.0f };
+	inline static float              fProgression{ 0.0f };
 	inline static RE::EffectSetting* NotRevalisGale{ nullptr };
 	inline static RE::TESObjectMISC* ParagliderForm{ nullptr };
 
 private:
 	static void InstallActivateHook()
 	{
-		REL::Relocation<std::uintptr_t> targ{ RELOCATION_ID(41346, 42420), OFFSET(0x03C, 0x03C) };
-		REL::Relocation<std::uintptr_t> addr{ RELOCATION_ID(41346, 42420), OFFSET(0x140, 0x142) };
+		static REL::Relocation<std::uintptr_t> targ{ REL::ID(42420), 0x03C };
+		static REL::Relocation<std::uintptr_t> addr{ REL::ID(42420), 0x142 };
 
 		struct Patch : Xbyak::CodeGenerator
 		{
@@ -76,15 +71,15 @@ private:
 		Patch patch(addr.address(), targ.address());
 		patch.ready();
 
-		auto& trampoline = SKSE::GetTrampoline();
-		trampoline.write_branch<6>(targ.address(), CodeAllocation(patch, &trampoline));
+		auto& trampoline = REL::GetTrampoline();
+		trampoline.write_jmp<6>(targ.address(), CodeAllocation(patch, &trampoline));
 	};
 
 	static void InstallParagliderWatcher()
 	{
-		REL::Relocation<std::uintptr_t> ActorUpdate{ RELOCATION_ID(39375, 40447), OFFSET(0x8B4, 0xF65) };
+		REL::Relocation<std::uintptr_t> ActorUpdate{ REL::ID(40447), 0xF5E };
 
-		auto& trampoline = SKSE::GetTrampoline();
+		auto& trampoline = REL::GetTrampoline();
 		_Paraglider = trampoline.write_call<5>(ActorUpdate.address(), Paraglider);
 	};
 
@@ -102,20 +97,11 @@ private:
 		_ProcessEventSRCE = target.write_vfunc(0x01, reinterpret_cast<std::uintptr_t>(ProcessEventSRCE));
 	}
 
-#ifdef SKYRIM_SUPPORT_AE
 	static bool Paraglider(float a_arg1)
 	{
 		ParagliderLogic();
 		return _Paraglider(a_arg1);
 	}
-
-#else
-	static void Paraglider(RE::Actor* a_this)
-	{
-		_Paraglider(a_this);
-		return ParagliderLogic();
-	};
-#endif
 
 	static void ParagliderLogic()
 	{
@@ -190,9 +176,12 @@ private:
 		{
 			if (auto PlayerCharacter = RE::PlayerCharacter::GetSingleton())
 			{
-				if (PlayerCharacter->GetInventory([&](RE::TESBoundObject& a_item)
-				                                  { return a_item.formID == ParagliderForm->formID; })
-				        .size())
+				if (PlayerCharacter->GetInventory(
+									   [&](RE::TESBoundObject& a_item)
+									   {
+										   return a_item.formID == ParagliderForm->formID;
+									   })
+						.size())
 				{
 					PlayerCharacter->SetGraphVariableInt("hasparaglider"sv, 1);
 				}
@@ -207,7 +196,7 @@ private:
 	}
 
 private:
-	static void* CodeAllocation(Xbyak::CodeGenerator& a_code, SKSE::Trampoline* t_ptr)
+	static void* CodeAllocation(Xbyak::CodeGenerator& a_code, REL::Trampoline* t_ptr)
 	{
 		auto result = t_ptr->allocate(a_code.getSize());
 		std::memcpy(result, a_code.getCode(), a_code.getSize());
@@ -221,13 +210,4 @@ private:
 
 	inline static REL::Relocation<decltype(Paraglider)> _Paraglider;
 	inline static REL::Relocation<decltype(ProcessEventSRCE)> _ProcessEventSRCE;
-
-protected:
-	LokiParaglider() = default;
-	LokiParaglider(const LokiParaglider&) = delete;
-	LokiParaglider(LokiParaglider&&) = delete;
-	virtual ~LokiParaglider() = default;
-
-	auto operator=(const LokiParaglider&) -> LokiParaglider& = delete;
-	auto operator=(LokiParaglider&&) -> LokiParaglider& = delete;
 };

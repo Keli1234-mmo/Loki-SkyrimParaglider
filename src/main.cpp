@@ -1,5 +1,26 @@
 #include "LokiParaglider.h"
 
+namespace Config
+{
+	namespace Settings
+	{
+		static REX::INI::F32 fFallSpeed{ "SETTINGS"sv, "fFallSpeed"sv, 0.0f };
+		static REX::INI::F32 fGaleSpeed{ "SETTINGS"sv, "fGaleSpeed"sv, 0.0f };
+	}
+
+	static void Load()
+	{
+		auto ini = REX::INI::SettingStore::GetSingleton();
+		ini->Init(
+			"Data/SKSE/plugins/Paraglider.ini",
+			"Data/SKSE/plugins/ParagliderCustom.ini");
+		ini->Load();
+
+		LokiParaglider::fFallSpeed = Settings::fFallSpeed;
+		LokiParaglider::fGaleSpeed = Settings::fGaleSpeed;
+	}
+}
+
 namespace
 {
 	void MessageCallback(SKSE::MessagingInterface::Message* a_msg)
@@ -13,37 +34,29 @@ namespace
 		}
 		case SKSE::MessagingInterface::kDataLoaded:
 			// load settings
-			//			{
-			//				CSimpleIniA ini;
-			//				ini.SetUnicode();
-			//				auto filename = L"Data/SKSE/Plugins/Paraglider.ini";
-			//				[[maybe_unused]] SI_Error rc = ini.LoadFile(filename);
-			//
-			//				LokiParaglider::fFallSpeed = (float)ini.GetDoubleValue("SETTINGS", "fFallSpeed", 0.0f);
-			//				LokiParaglider::fGaleSpeed = (float)ini.GetDoubleValue("SETTINGS", "fGaleSpeed", 0.0f);
-			//			}
+			Config::Load();
 
 			// load forms
-			if (auto TESDataHandler = RE::TESDataHandler::GetSingleton())
+			if (auto data = RE::TESDataHandler::GetSingleton())
 			{
-				LokiParaglider::NotRevalisGale = TESDataHandler->LookupForm<RE::EffectSetting>(0x10C68, "Paragliding.esp"sv);
+				LokiParaglider::NotRevalisGale = data->LookupForm<RE::EffectSetting>(0x10C68, "Paragliding.esp"sv);
 				if (!LokiParaglider::NotRevalisGale)
 				{
 					LokiParaglider::NotRevalisGale = RE::TESForm::LookupByEditorID<RE::EffectSetting>("NotRevalisGaleMGEF"sv);
 					if (!LokiParaglider::NotRevalisGale)
 					{
-						SKSE::log::error("Failed to find NotRevalisGaleMGEF.");
+						REX::WARN("Failed to find NotRevalisGaleMGEF.");
 						RE::DebugMessageBox("Warning: Paragliding.esp is either not loaded, or has been modified.\nTarhiel's Gale will not work until you fix this.\n\nReinstall the mod and ensure it's enabled in your mod manager.");
 					}
 				}
 
-				LokiParaglider::ParagliderForm = TESDataHandler->LookupForm<RE::TESObjectMISC>(0x00802, "Paragliding.esp"sv);
+				LokiParaglider::ParagliderForm = data->LookupForm<RE::TESObjectMISC>(0x00802, "Paragliding.esp"sv);
 				if (!LokiParaglider::ParagliderForm)
 				{
 					LokiParaglider::ParagliderForm = RE::TESForm::LookupByEditorID<RE::TESObjectMISC>("Paraglider_gnd"sv);
 					if (!LokiParaglider::ParagliderForm)
 					{
-						SKSE::log::warn("Failed to find ParagliderForm.");
+						REX::WARN("Failed to find ParagliderForm.");
 					}
 				}
 			}
@@ -55,12 +68,9 @@ namespace
 	}
 }
 
-SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
+SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
 {
-	SKSE::Init(a_skse);
-
-	SKSE::AllocTrampoline(128);
+	SKSE::Init(a_skse, { .trampoline = true, .trampolineSize = 128 });
 	SKSE::GetMessagingInterface()->RegisterListener(MessageCallback);
-
 	return true;
 }
