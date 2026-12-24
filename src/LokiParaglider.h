@@ -2,6 +2,7 @@
 
 class LokiParaglider :
 	public RE::BSTEventSink<RE::TESMagicEffectApplyEvent>,
+	public RE::BSTEventSink<RE::InputEvent*>,
 	public REX::TSingleton<LokiParaglider>
 {
 public:
@@ -19,12 +20,76 @@ public:
 		return RE::BSEventNotifyControl::kContinue;
 	}
 
+	RE::BSEventNotifyControl ProcessEvent(RE::InputEvent* const* a_event, RE::BSTEventSource<RE::InputEvent*>*) override
+	{
+		if (!a_event)
+		{
+			return RE::BSEventNotifyControl::kContinue;
+		}
+
+		auto ui = RE::UI::GetSingleton();
+		if (!ui || ui->GameIsPaused() || ui->IsApplicationMenuOpen())
+		{
+			return RE::BSEventNotifyControl::kContinue;
+		}
+
+		auto player = RE::PlayerCharacter::GetSingleton();
+		if (!player)
+		{
+			return RE::BSEventNotifyControl::kContinue;
+		}
+
+		auto charController = player->GetCharController();
+		if (!charController)
+		{
+			return RE::BSEventNotifyControl::kContinue;
+		}
+
+		auto userEvents = RE::UserEvents::GetSingleton();
+		if (!userEvents)
+		{
+			return RE::BSEventNotifyControl::kContinue;
+		}
+
+		for (auto event = *a_event; event; event = event->next)
+		{
+			if (event->GetEventType() != RE::INPUT_EVENT_TYPE::kButton)
+			{
+				continue;
+			}
+
+			auto button = event->AsButtonEvent();
+			if (!button || !button->IsDown())
+			{
+				continue;
+			}
+
+			if (button->QUserEvent() == userEvents->jump)
+			{
+				// 仅在空中按下跳跃键时切换开伞/收伞，地面按跳跃键保持正常起跳
+				if (charController->context.currentState != RE::hkpCharacterStateType::kOnGround)
+				{
+					bIsActivate = !bIsActivate;
+				}
+			}
+		}
+
+		return RE::BSEventNotifyControl::kContinue;
+	}
+
 	static void InstallHooks()
 	{
-		InstallActivateHook();
 		InstallParagliderWatcher();
 		InstallMGEFApplyEventSink();
 		InstallProcessEventHook();
+	}
+
+	static void InstallInputSink()
+	{
+		if (auto inputManager = RE::BSInputDeviceManager::GetSingleton())
+		{
+			inputManager->AddEventSink(LokiParaglider::GetSingleton());
+		}
 	}
 
 	inline static bool               bIsActivate{ false };
@@ -37,51 +102,13 @@ public:
 	inline static RE::TESObjectMISC* ParagliderForm{ nullptr };
 
 private:
-	static void InstallActivateHook()
-	{
-		static REL::Relocation<std::uintptr_t> targ{ REL::ID(42420), 0x03C };
-		static REL::Relocation<std::uintptr_t> addr{ REL::ID(42420), 0x142 };
-
-		struct Patch : Xbyak::CodeGenerator
-		{
-			Patch(std::uintptr_t a_var, std::uintptr_t)
-			{
-				Xbyak::Label ourJmp;
-				Xbyak::Label ActivateIsTrue;
-
-				mov(byte[rcx + 0x18], 0x1);
-				push(rax);
-				mov(rax, (uintptr_t)&bIsActivate);
-				cmp(byte[rax], 0x1);
-				je(ActivateIsTrue);
-				mov(byte[rax], 0x1);
-				pop(rax);
-				jmp(ptr[rip + ourJmp]);
-
-				L(ActivateIsTrue);
-				mov(byte[rax], 0x0);
-				pop(rax);
-				jmp(ptr[rip + ourJmp]);
-
-				L(ourJmp);
-				dq(a_var);
-			};
-		};
-
-		Patch patch(addr.address(), targ.address());
-		patch.ready();
-
-		auto& trampoline = REL::GetTrampoline();
-		trampoline.write_jmp<6>(targ.address(), CodeAllocation(patch, &trampoline));
-	};
-
 	static void InstallParagliderWatcher()
 	{
 		REL::Relocation<std::uintptr_t> ActorUpdate{ REL::ID(40447), 0xF5E };
 
 		auto& trampoline = REL::GetTrampoline();
 		_Paraglider = trampoline.write_call<5>(ActorUpdate.address(), Paraglider);
-	};
+	}
 
 	static void InstallMGEFApplyEventSink()
 	{
@@ -196,13 +223,6 @@ private:
 	}
 
 private:
-	static void* CodeAllocation(Xbyak::CodeGenerator& a_code, REL::Trampoline* t_ptr)
-	{
-		auto result = t_ptr->allocate(a_code.getSize());
-		std::memcpy(result, a_code.getCode(), a_code.getSize());
-		return result;
-	}
-
 	static float lerp(float a, float b, float f)
 	{
 		return a + f * (b - a);
