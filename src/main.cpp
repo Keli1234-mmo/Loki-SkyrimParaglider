@@ -35,6 +35,11 @@ namespace
 		case SKSE::MessagingInterface::kDataLoaded:
 			// load settings
 			Config::Load();
+        case SKSE::MessagingInterface::kDataLoaded:
+			// load settings
+			Config::Load();
+			LokiParaglider::InstallInputSink();
+
 
 			// load forms
 			if (auto data = RE::TESDataHandler::GetSingleton())
