@@ -1,0 +1,28 @@
+name: Build Paraglider DLL
+
+on:
+  workflow_dispatch:
+  push:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup xmake
+        uses: xmake-io/github-action-setup-xmake@v1
+
+      - name: Configure and build
+        run: |
+          xmake f -m releasedbg -y
+          xmake
+
+      - name: Upload Paraglider.dll
+        uses: actions/upload-artifact@v4
+        with:
+          name: Paraglider-Jump-Toggle
+          path: build/windows/x64/releasedbg/Paraglider.dll
