@@ -74,6 +74,7 @@ public:
 						static_cast<int>(state), bIsParagliding, bIsActivate, nextActivate);
 					bIsActivate = nextActivate;
 					bLoggedStartReject = false;
+					bTriedGraphNudge = false;
 					uGroundFrames = 0;
 				}
 			}
@@ -100,11 +101,13 @@ public:
 	inline static bool               bIsActivate{ false };
 	inline static bool               bIsParagliding{ false };
 	inline static bool               bLoggedStartReject{ false };
+	inline static bool               bTriedGraphNudge{ false };
 	inline static std::uint32_t      uGroundFrames{ 0 };
-	inline static float              fFallSpeed{ 0.0f };
-	inline static float              fGaleSpeed{ 0.0f };
+	inline static float              fFallSpeed{ -2.30f };
+	inline static float              fGaleSpeed{ 15.00f };
 	inline static float              fStart{ 0.0f };
 	inline static float              fProgression{ 0.0f };
+	inline static float              fCurrentVelZ{ -2.30f };
 	inline static RE::EffectSetting* NotRevalisGale{ nullptr };
 	inline static RE::TESObjectMISC* ParagliderForm{ nullptr };
 
@@ -129,8 +132,31 @@ private:
 		_ProcessEventSRCE = target.write_vfunc(0x01, reinterpret_cast<std::uintptr_t>(ProcessEventSRCE));
 	}
 
+	static void ApplyGlidePhysics(RE::bhkCharacterController* a_controller, float a_velZ)
+	{
+		RE::hkVector4 pos;
+		a_controller->GetPositionImpl(pos, false);
+		pos.quad.m128_f32[2] /= 0.0142875f;
+		a_controller->fallStartHeight = pos.quad.m128_f32[2];
+		a_controller->fallTime = 0.0f;
+
+		RE::hkVector4 hkv;
+		a_controller->GetLinearVelocityImpl(hkv);
+		hkv.quad.m128_f32[2] = a_velZ;
+		a_controller->SetLinearVelocityImpl(hkv);
+	}
+
 	static void PlayerUpdate(RE::PlayerCharacter* a_this, float a_delta)
 	{
+		// 在引擎物理更新前先清零 fallTime 并锁定目标垂直速度，避免引擎按 fallTime 叠加重力下坠
+		if (bIsParagliding && a_this)
+		{
+			if (auto charController = a_this->GetCharController())
+			{
+				ApplyGlidePhysics(charController, fCurrentVelZ);
+			}
+		}
+
 		_PlayerUpdate(a_this, a_delta);
 		ParagliderLogic();
 	}
@@ -154,6 +180,7 @@ private:
 			const bool wasParagliding = bIsParagliding;
 			bIsParagliding = false;
 			bLoggedStartReject = false;
+			bTriedGraphNudge = false;
 			uGroundFrames = 0;
 
 			if (PlayerCharacter->NotifyAnimationGraph("EndPara"sv))
@@ -172,6 +199,7 @@ private:
 
 			fStart = 0.0f;
 			fProgression = 0.0f;
+			fCurrentVelZ = fFallSpeed;
 			return;
 		}
 		else
@@ -187,50 +215,55 @@ private:
 					{
 						RE::hkVector4 vel;
 						charController->GetLinearVelocityImpl(vel);
-						REX::WARN("[Logic] StartPara ACCEPTED | state={} | fallTime={} | velZ={}",
+						fStart = vel.quad.m128_f32[2];
+						if (fStart < -8.0f)
+						{
+							fStart = -8.0f;
+						}
+						fProgression = 0.0f;
+						fCurrentVelZ = fStart;
+
+						REX::WARN("[Logic] StartPara ACCEPTED | state={} | fallTime={} | velZ={} | fFallSpeed={}",
 							static_cast<int>(charController->context.currentState),
 							charController->fallTime,
-							vel.quad.m128_f32[2]);
+							vel.quad.m128_f32[2],
+							fFallSpeed);
 					}
 					bIsParagliding = true;
 					bLoggedStartReject = false;
+					bTriedGraphNudge = false;
 				}
-				else if (!bIsParagliding && !bLoggedStartReject)
+				else if (!bIsParagliding)
 				{
-					RE::hkVector4 vel;
-					charController->GetLinearVelocityImpl(vel);
-					REX::WARN("[Logic] StartPara REJECTED | hasParaglider={} | state={} | fallTime={} | velZ={}",
-						HasParaglider,
-						static_cast<int>(charController->context.currentState),
-						charController->fallTime,
-						vel.quad.m128_f32[2]);
-					bLoggedStartReject = true;
+					if (!bLoggedStartReject)
+					{
+						RE::hkVector4 vel;
+						charController->GetLinearVelocityImpl(vel);
+						REX::WARN("[Logic] StartPara REJECTED | hasParaglider={} | state={} | fallTime={} | velZ={}",
+							HasParaglider,
+							static_cast<int>(charController->context.currentState),
+							charController->fallTime,
+							vel.quad.m128_f32[2]);
+						bLoggedStartReject = true;
+					}
+
+					// 自由落体或收伞后行为图不在 JumpFall 状态时，尝试切回跳跃下落状态再接 StartPara
+					if (!bTriedGraphNudge && charController->context.currentState != RE::hkpCharacterStateType::kOnGround)
+					{
+						const bool jf = PlayerCharacter->NotifyAnimationGraph("JumpFall"sv);
+						bool       js = false;
+						if (!jf)
+						{
+							js = PlayerCharacter->NotifyAnimationGraph("JumpStandingStart"sv);
+						}
+						REX::WARN("[Logic] Graph nudge | JumpFall={} | JumpStandingStart={}", jf, js);
+						bTriedGraphNudge = true;
+					}
 				}
 
 				if (bIsParagliding)
 				{
-					// 滑翔期间持续刷新跌落起始高度并限制 fallTime，避免长滑翔触发引擎重置或摔伤
-					RE::hkVector4 pos;
-					charController->GetPositionImpl(pos, false);
-					pos.quad.m128_f32[2] /= 0.0142875f;
-					charController->fallStartHeight = pos.quad.m128_f32[2];
-					if (charController->fallTime > 0.5f)
-					{
-						charController->fallTime = 0.5f;
-					}
-
-					RE::hkVector4 hkv;
-					charController->GetLinearVelocityImpl(hkv);
-					if (fStart == 0.0f)
-					{
-						fStart = hkv.quad.m128_f32[2];
-						if (fStart < -10.0f)
-						{
-							fStart = -10.0f;
-						}
-					}
-
-					bool bHasEffect = PlayerCharacter->HasMagicEffect(NotRevalisGale);
+					bool bHasEffect = NotRevalisGale && PlayerCharacter->HasMagicEffect(NotRevalisGale);
 
 					float fSpeed = bHasEffect ? fGaleSpeed : fFallSpeed;
 					float fValue = lerp(fStart, fSpeed, fProgression);
@@ -243,8 +276,8 @@ private:
 						}
 					}
 
-					hkv.quad.m128_f32[2] = fValue;
-					charController->SetLinearVelocityImpl(hkv);
+					fCurrentVelZ = fValue;
+					ApplyGlidePhysics(charController, fCurrentVelZ);
 				}
 
 				if (charController->context.currentState == RE::hkpCharacterStateType::kOnGround)
@@ -256,7 +289,11 @@ private:
 						bIsActivate = false;
 						bIsParagliding = false;
 						bLoggedStartReject = false;
+						bTriedGraphNudge = false;
 						uGroundFrames = 0;
+						fStart = 0.0f;
+						fProgression = 0.0f;
+						fCurrentVelZ = fFallSpeed;
 					}
 				}
 				else
