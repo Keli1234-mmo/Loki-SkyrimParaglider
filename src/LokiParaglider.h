@@ -246,17 +246,6 @@ private:
 							vel.quad.m128_f32[2]);
 						bLoggedStartReject = true;
 					}
-
-					// 仅在真正自由落体时尝试切回跳跃态，绝不干扰正常起跳
-					if (!bTriedFreefallNudge &&
-						charController->context.currentState != RE::hkpCharacterStateType::kOnGround &&
-						charController->fallTime >= 0.6f &&
-						vel.quad.m128_f32[2] < -5.0f)
-					{
-						const bool js = PlayerCharacter->NotifyAnimationGraph("JumpStandingStart"sv);
-						REX::WARN("[Logic] Freefall nudge | JumpStandingStart={}", js);
-						bTriedFreefallNudge = true;
-					}
 				}
 
 				if (bIsParagliding)
