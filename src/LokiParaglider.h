@@ -74,7 +74,7 @@ public:
 						static_cast<int>(state), bIsParagliding, bIsActivate, nextActivate);
 					bIsActivate = nextActivate;
 					bLoggedStartReject = false;
-					bTriedGraphNudge = false;
+					bTriedFreefallNudge = false;
 					uGroundFrames = 0;
 				}
 			}
@@ -101,7 +101,7 @@ public:
 	inline static bool               bIsActivate{ false };
 	inline static bool               bIsParagliding{ false };
 	inline static bool               bLoggedStartReject{ false };
-	inline static bool               bTriedGraphNudge{ false };
+	inline static bool               bTriedFreefallNudge{ false };
 	inline static std::uint32_t      uGroundFrames{ 0 };
 	inline static float              fFallSpeed{ -2.30f };
 	inline static float              fGaleSpeed{ 15.00f };
@@ -148,7 +148,6 @@ private:
 
 	static void PlayerUpdate(RE::PlayerCharacter* a_this, float a_delta)
 	{
-		// 在引擎物理更新前先清零 fallTime 并锁定目标垂直速度，避免引擎按 fallTime 叠加重力下坠
 		if (bIsParagliding && a_this)
 		{
 			if (auto charController = a_this->GetCharController())
@@ -180,7 +179,7 @@ private:
 			const bool wasParagliding = bIsParagliding;
 			bIsParagliding = false;
 			bLoggedStartReject = false;
-			bTriedGraphNudge = false;
+			bTriedFreefallNudge = false;
 			uGroundFrames = 0;
 
 			if (PlayerCharacter->NotifyAnimationGraph("EndPara"sv))
@@ -231,14 +230,15 @@ private:
 					}
 					bIsParagliding = true;
 					bLoggedStartReject = false;
-					bTriedGraphNudge = false;
+					bTriedFreefallNudge = false;
 				}
 				else if (!bIsParagliding)
 				{
+					RE::hkVector4 vel;
+					charController->GetLinearVelocityImpl(vel);
+
 					if (!bLoggedStartReject)
 					{
-						RE::hkVector4 vel;
-						charController->GetLinearVelocityImpl(vel);
 						REX::WARN("[Logic] StartPara REJECTED | hasParaglider={} | state={} | fallTime={} | velZ={}",
 							HasParaglider,
 							static_cast<int>(charController->context.currentState),
@@ -247,17 +247,15 @@ private:
 						bLoggedStartReject = true;
 					}
 
-					// 自由落体或收伞后行为图不在 JumpFall 状态时，尝试切回跳跃下落状态再接 StartPara
-					if (!bTriedGraphNudge && charController->context.currentState != RE::hkpCharacterStateType::kOnGround)
+					// 仅在真正自由落体时尝试切回跳跃态，绝不干扰正常起跳
+					if (!bTriedFreefallNudge &&
+						charController->context.currentState != RE::hkpCharacterStateType::kOnGround &&
+						charController->fallTime >= 0.6f &&
+						vel.quad.m128_f32[2] < -5.0f)
 					{
-						const bool jf = PlayerCharacter->NotifyAnimationGraph("JumpFall"sv);
-						bool       js = false;
-						if (!jf)
-						{
-							js = PlayerCharacter->NotifyAnimationGraph("JumpStandingStart"sv);
-						}
-						REX::WARN("[Logic] Graph nudge | JumpFall={} | JumpStandingStart={}", jf, js);
-						bTriedGraphNudge = true;
+						const bool js = PlayerCharacter->NotifyAnimationGraph("JumpStandingStart"sv);
+						REX::WARN("[Logic] Freefall nudge | JumpStandingStart={}", js);
+						bTriedFreefallNudge = true;
 					}
 				}
 
@@ -289,7 +287,7 @@ private:
 						bIsActivate = false;
 						bIsParagliding = false;
 						bLoggedStartReject = false;
-						bTriedGraphNudge = false;
+						bTriedFreefallNudge = false;
 						uGroundFrames = 0;
 						fStart = 0.0f;
 						fProgression = 0.0f;
