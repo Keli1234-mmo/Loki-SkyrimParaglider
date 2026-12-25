@@ -69,12 +69,12 @@ public:
 				const auto state = charController->context.currentState;
 				if (state != RE::hkpCharacterStateType::kOnGround)
 				{
-					// 未滑翔时按跳跃键一律尝试开伞，已滑翔时按跳跃键收伞
 					const bool nextActivate = !bIsParagliding;
 					REX::WARN("[Input] Jump in air | state={} | bIsParagliding={} | bIsActivate: {} -> {}",
 						static_cast<int>(state), bIsParagliding, bIsActivate, nextActivate);
 					bIsActivate = nextActivate;
 					bLoggedStartReject = false;
+					uGroundFrames = 0;
 				}
 			}
 		}
@@ -100,6 +100,7 @@ public:
 	inline static bool               bIsActivate{ false };
 	inline static bool               bIsParagliding{ false };
 	inline static bool               bLoggedStartReject{ false };
+	inline static std::uint32_t      uGroundFrames{ 0 };
 	inline static float              fFallSpeed{ 0.0f };
 	inline static float              fGaleSpeed{ 0.0f };
 	inline static float              fStart{ 0.0f };
@@ -130,8 +131,8 @@ private:
 
 	static void PlayerUpdate(RE::PlayerCharacter* a_this, float a_delta)
 	{
-		ParagliderLogic();
 		_PlayerUpdate(a_this, a_delta);
+		ParagliderLogic();
 	}
 
 	static void ParagliderLogic()
@@ -150,8 +151,11 @@ private:
 
 		if (!bIsActivate)
 		{
+			const bool wasParagliding = bIsParagliding;
 			bIsParagliding = false;
 			bLoggedStartReject = false;
+			uGroundFrames = 0;
+
 			if (PlayerCharacter->NotifyAnimationGraph("EndPara"sv))
 			{
 				REX::WARN("[Logic] EndPara ACCEPTED | state={}", static_cast<int>(charController->context.currentState));
@@ -160,6 +164,10 @@ private:
 				hkv.quad.m128_f32[2] /= 0.0142875f;
 				charController->fallStartHeight = hkv.quad.m128_f32[2];
 				charController->fallTime = 0.0f;
+			}
+			else if (wasParagliding)
+			{
+				REX::WARN("[Logic] EndPara REJECTED | state={}", static_cast<int>(charController->context.currentState));
 			}
 
 			fStart = 0.0f;
@@ -201,11 +209,25 @@ private:
 
 				if (bIsParagliding)
 				{
+					// 滑翔期间持续刷新跌落起始高度并限制 fallTime，避免长滑翔触发引擎重置或摔伤
+					RE::hkVector4 pos;
+					charController->GetPositionImpl(pos, false);
+					pos.quad.m128_f32[2] /= 0.0142875f;
+					charController->fallStartHeight = pos.quad.m128_f32[2];
+					if (charController->fallTime > 0.5f)
+					{
+						charController->fallTime = 0.5f;
+					}
+
 					RE::hkVector4 hkv;
 					charController->GetLinearVelocityImpl(hkv);
 					if (fStart == 0.0f)
 					{
 						fStart = hkv.quad.m128_f32[2];
+						if (fStart < -10.0f)
+						{
+							fStart = -10.0f;
+						}
 					}
 
 					bool bHasEffect = PlayerCharacter->HasMagicEffect(NotRevalisGale);
@@ -214,7 +236,11 @@ private:
 					float fValue = lerp(fStart, fSpeed, fProgression);
 					if (fProgression < 1.00f)
 					{
-						fProgression += bHasEffect ? 0.01f : 0.025f;
+						fProgression += bHasEffect ? 0.02f : 0.12f;
+						if (fProgression > 1.00f)
+						{
+							fProgression = 1.00f;
+						}
 					}
 
 					hkv.quad.m128_f32[2] = fValue;
@@ -223,10 +249,19 @@ private:
 
 				if (charController->context.currentState == RE::hkpCharacterStateType::kOnGround)
 				{
-					REX::WARN("[Logic] Hit kOnGround -> reset | wasParagliding={}", bIsParagliding);
-					bIsActivate = false;
-					bIsParagliding = false;
-					bLoggedStartReject = false;
+					++uGroundFrames;
+					if (uGroundFrames >= 12)
+					{
+						REX::WARN("[Logic] Confirmed kOnGround (12 frames) -> reset | wasParagliding={}", bIsParagliding);
+						bIsActivate = false;
+						bIsParagliding = false;
+						bLoggedStartReject = false;
+						uGroundFrames = 0;
+					}
+				}
+				else
+				{
+					uGroundFrames = 0;
 				}
 			}
 			else if (!bLoggedStartReject)
