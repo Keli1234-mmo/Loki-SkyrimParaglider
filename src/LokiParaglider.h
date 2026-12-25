@@ -114,7 +114,7 @@ private:
 	{
 		if (auto ScriptEventSourceHolder = RE::ScriptEventSourceHolder::GetSingleton())
 		{
-			ScriptEventSourceHolder->AddEventSink(LokiParaglider::GetSingleton());
+			ScriptEventSourceHolder->AddEventSink<RE::TESMagicEffectApplyEvent>(LokiParaglider::GetSingleton());
 		}
 	}
 
