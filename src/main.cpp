@@ -1,23 +1,78 @@
 #include "LokiParaglider.h"
 
+#include <fstream>
+#include <string>
+
 namespace Config
 {
-	namespace Settings
+	static void LoadFile(const char* a_path)
 	{
-		static REX::INI::F32 fFallSpeed{ "SETTINGS"sv, "fFallSpeed"sv, 0.0f };
-		static REX::INI::F32 fGaleSpeed{ "SETTINGS"sv, "fGaleSpeed"sv, 0.0f };
+		std::ifstream file(a_path);
+		if (!file.is_open())
+		{
+			return;
+		}
+
+		std::string line;
+		while (std::getline(file, line))
+		{
+			while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t'))
+			{
+				line.pop_back();
+			}
+
+			const auto first = line.find_first_not_of(" \t");
+			if (first == std::string::npos || line[first] == ';' || line[first] == '#' || line[first] == '[')
+			{
+				continue;
+			}
+			line.erase(0, first);
+
+			const auto eq = line.find('=');
+			if (eq == std::string::npos)
+			{
+				continue;
+			}
+
+			std::string key = line.substr(0, eq);
+			std::string val = line.substr(eq + 1);
+
+			while (!key.empty() && (key.back() == ' ' || key.back() == '\t'))
+			{
+				key.pop_back();
+			}
+
+			const auto valFirst = val.find_first_not_of(" \t");
+			if (valFirst == std::string::npos)
+			{
+				continue;
+			}
+			val.erase(0, valFirst);
+
+			try
+			{
+				if (key == "fFallSpeed")
+				{
+					LokiParaglider::fFallSpeed = std::stof(val);
+				}
+				else if (key == "fGaleSpeed")
+				{
+					LokiParaglider::fGaleSpeed = std::stof(val);
+				}
+			}
+			catch (...)
+			{
+			}
+		}
 	}
 
 	static void Load()
 	{
-		auto ini = REX::INI::SettingStore::GetSingleton();
-		ini->Init(
-			"Data/SKSE/plugins/Paraglider.ini",
-			"Data/SKSE/plugins/ParagliderCustom.ini");
-		ini->Load();
+		LokiParaglider::fFallSpeed = -2.30f;
+		LokiParaglider::fGaleSpeed = 15.00f;
 
-		LokiParaglider::fFallSpeed = Settings::fFallSpeed;
-		LokiParaglider::fGaleSpeed = Settings::fGaleSpeed;
+		LoadFile("Data/SKSE/plugins/Paraglider.ini");
+		LoadFile("Data/SKSE/plugins/ParagliderCustom.ini");
 	}
 }
 
