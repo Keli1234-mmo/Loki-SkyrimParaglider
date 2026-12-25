@@ -104,10 +104,8 @@ public:
 private:
 	static void InstallParagliderWatcher()
 	{
-		REL::Relocation<std::uintptr_t> ActorUpdate{ REL::ID(40447), 0xF5E };
-
-		auto& trampoline = REL::GetTrampoline();
-		_Paraglider = trampoline.write_call<5>(ActorUpdate.address(), Paraglider);
+		REL::Relocation<std::uintptr_t> target{ RE::VTABLE_PlayerCharacter[0] };
+		_PlayerUpdate = target.write_vfunc(0xAD, reinterpret_cast<std::uintptr_t>(PlayerUpdate));
 	}
 
 	static void InstallMGEFApplyEventSink()
@@ -124,10 +122,10 @@ private:
 		_ProcessEventSRCE = target.write_vfunc(0x01, reinterpret_cast<std::uintptr_t>(ProcessEventSRCE));
 	}
 
-	static bool Paraglider(float a_arg1)
+	static void PlayerUpdate(RE::PlayerCharacter* a_this, float a_delta)
 	{
+		_PlayerUpdate(a_this, a_delta);
 		ParagliderLogic();
-		return _Paraglider(a_arg1);
 	}
 
 	static void ParagliderLogic()
@@ -138,16 +136,22 @@ private:
 			return;
 		}
 
+		auto charController = PlayerCharacter->GetCharController();
+		if (!charController)
+		{
+			return;
+		}
+
 		if (!bIsActivate)
 		{
 			bIsParagliding = false;
 			if (PlayerCharacter->NotifyAnimationGraph("EndPara"sv))
 			{
 				RE::hkVector4 hkv;
-				PlayerCharacter->GetCharController()->GetPositionImpl(hkv, false);
+				charController->GetPositionImpl(hkv, false);
 				hkv.quad.m128_f32[2] /= 0.0142875f;
-				PlayerCharacter->GetCharController()->fallStartHeight = hkv.quad.m128_f32[2];
-				PlayerCharacter->GetCharController()->fallTime = 0.0f;
+				charController->fallStartHeight = hkv.quad.m128_f32[2];
+				charController->fallTime = 0.0f;
 			}
 
 			fStart = 0.0f;
@@ -169,7 +173,7 @@ private:
 				if (bIsParagliding)
 				{
 					RE::hkVector4 hkv;
-					PlayerCharacter->GetCharController()->GetLinearVelocityImpl(hkv);
+					charController->GetLinearVelocityImpl(hkv);
 					if (fStart == 0.0f)
 					{
 						fStart = hkv.quad.m128_f32[2];
@@ -185,10 +189,10 @@ private:
 					}
 
 					hkv.quad.m128_f32[2] = fValue;
-					PlayerCharacter->GetCharController()->SetLinearVelocityImpl(hkv);
+					charController->SetLinearVelocityImpl(hkv);
 				}
 
-				if (PlayerCharacter->GetCharController()->context.currentState == RE::hkpCharacterStateType::kOnGround)
+				if (charController->context.currentState == RE::hkpCharacterStateType::kOnGround)
 				{
 					bIsActivate = false;
 					bIsParagliding = false;
@@ -228,6 +232,6 @@ private:
 		return a + f * (b - a);
 	}
 
-	inline static REL::Relocation<decltype(Paraglider)> _Paraglider;
+	inline static REL::Relocation<decltype(PlayerUpdate)>     _PlayerUpdate;
 	inline static REL::Relocation<decltype(ProcessEventSRCE)> _ProcessEventSRCE;
 };
